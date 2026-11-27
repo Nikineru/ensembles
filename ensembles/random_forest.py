@@ -1,3 +1,4 @@
+# pylint: disable=duplicate-code
 import json
 from pathlib import Path
 from typing import Any
@@ -7,7 +8,7 @@ import numpy as np
 import numpy.typing as npt
 from sklearn.tree import DecisionTreeRegressor
 
-from .utils import ConvergenceHistory, rmsle
+from .utils import ConvergenceHistory, rmsle, whether_to_stop
 
 
 class RandomForestMSE:
@@ -62,7 +63,6 @@ class RandomForestMSE:
 
         rng = np.random.default_rng(67)
         train_count = X.shape[0]
-        best_idx = 0
 
         train_pred_sum = 0
         test_pred_sum = 0
@@ -80,24 +80,16 @@ class RandomForestMSE:
 
             if trace or patience:
                 train_pred_sum += self.forest[i].predict(X)
-                train_pred = train_pred_sum / (i + 1)
-                hist["train"].append(rmsle(y, train_pred))
+                hist["train"].append(rmsle(y, train_pred_sum / (i + 1)))
 
                 if has_val:
                     test_pred_sum += self.forest[i].predict(X_val)
-                    test_pred = test_pred_sum / (i + 1)
-                    hist["val"].append(rmsle(y_val, test_pred))
+                    hist["val"].append(rmsle(y_val, test_pred_sum / (i + 1)))
 
-            if patience:
-                data = "val" if has_val else "train"
-
-                if hist[data][best_idx] > hist[data][-1]:
-                    best_idx = i
-
-                if i - best_idx >= patience:
-                    self.n_estimators = i + 1
-                    self.forest = self.forest[: i + 1]
-                    break
+            if patience and whether_to_stop(hist, patience):
+                self.n_estimators = i + 1
+                self.forest = self.forest[: i + 1]
+                break
 
         if trace:
             return hist

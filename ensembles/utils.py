@@ -71,5 +71,10 @@ def whether_to_stop(convergence_history: ConvergenceHistory, patience: int) -> b
     KeyError
         If neither 'train' nor 'val' key is present in the convergence_history.
     """
-    
-    ...
+
+    data = convergence_history['val'] if convergence_history['val'] is not None else convergence_history['train']
+
+    if len(data) <= patience:
+        return False
+
+    return len(data) - 1 - int(np.argmin(data)) >= patience
