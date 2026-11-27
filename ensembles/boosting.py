@@ -1,3 +1,4 @@
+# pylint: disable=duplicate-code
 import json
 from pathlib import Path
 from typing import Any
@@ -7,7 +8,7 @@ import numpy as np
 import numpy.typing as npt
 from sklearn.tree import DecisionTreeRegressor
 
-from .utils import ConvergenceHistory
+from .utils import ConvergenceHistory, rmsle, whether_to_stop
 
 
 class GradientBoostingMSE:
@@ -29,7 +30,8 @@ class GradientBoostingMSE:
         Args:
             n_estimators (int): Number of trees to boost each other.
             tree_params (dict[str, Any] | None, optional): Parameters for the decision trees. Defaults to None.
-            learning_rate (float, optional): Scaling factor for the "gradient" step (the weight applied to each tree prediction). Defaults to 0.1.
+            learning_rate (float, optional): Scaling factor for the "gradient" step
+            (the weight applied to each tree prediction). Defaults to 0.1.
         """
         self.n_estimators = n_estimators
         self.learning_rate = learning_rate
@@ -39,7 +41,7 @@ class GradientBoostingMSE:
             DecisionTreeRegressor(**tree_params) for _ in range(n_estimators)
         ]
 
-    def fit(
+    def fit(  # pylint: disable=too-many-arguments,too-many-positional-arguments,too-many-locals
         self,
         X: npt.NDArray[np.float64],
         y: npt.NDArray[np.float64],
@@ -54,16 +56,47 @@ class GradientBoostingMSE:
         Args:
             X (npt.NDArray[np.float64]): Objects features matrix, array of shape (n_objects, n_features).
             y (npt.NDArray[np.float64]): Regression labels, array of shape (n_objects,).
-            X_val (npt.NDArray[np.float64] | None, optional): Validation set of objects, array of shape (n_val_objects, n_features). Defaults to None.
-            y_val (npt.NDArray[np.float64] | None, optional): Validation set of labels, array of shape (n_val_objects,). Defaults to None.
-            trace (bool | None, optional): Whether to calculate RMSLE while training. True by default if validation data is provided. Defaults to None.
-            patience (int | None, optional): Number of training steps without decreasing the train loss (or validation if provided), after which to stop training. Defaults to None.
+            X_val (npt.NDArray[np.float64] | None, optional):
+            Validation set of objects, array of shape (n_val_objects, n_features). Defaults to None.
+            y_val (npt.NDArray[np.float64] | None, optional):
+            Validation set of labels, array of shape (n_val_objects,). Defaults to None.
+            trace (bool | None, optional): Whether to calculate RMSLE while training.
+            True by default if validation data is provided. Defaults to None.
+            patience (int | None, optional): Number of training steps without decreasing
+            the train loss (or validation if provided), after which to stop training. Defaults to None.
 
         Returns:
-            ConvergenceHistory | None: Instance of `ConvergenceHistory` if `trace=True` or if validation data is provided.
+            ConvergenceHistory | None: Instance of `ConvergenceHistory` if `trace=True`
+            or if validation data is provided.
         """
-        
-        ...
+        self.const_prediction = y.mean()
+
+        has_val = X_val is not None
+        trace = trace or has_val
+        hist = ConvergenceHistory(train=[], val=[] if has_val else None)
+
+        train_pred = self.const_prediction
+        val_pred = train_pred
+
+        for i in range(self.n_estimators):
+            self.forest[i].fit(X, y - train_pred)
+            train_pred += self.learning_rate * self.forest[i].predict(X)
+
+            if trace or patience:
+                hist["train"].append(rmsle(y, train_pred))
+
+                if has_val:
+                    val_pred += self.learning_rate * self.forest[i].predict(X_val)
+                    hist["val"].append(rmsle(y_val, val_pred))
+
+            if patience and whether_to_stop(hist, patience):
+                self.n_estimators = i + 1
+                self.forest = self.forest[: i + 1]
+                break
+
+        if trace:
+            return hist
+        return None
 
     def predict(self, X: npt.NDArray[np.float64]) -> npt.NDArray[np.float64]:
         """
@@ -77,8 +110,13 @@ class GradientBoostingMSE:
         Returns:
             npt.NDArray[np.float64]: Predicted values, array of shape (n_objects,).
         """
-        
-        ...
+
+        res = self.const_prediction * np.ones(X.shape[0])
+
+        for tree in self.forest:
+            res += self.learning_rate * tree.predict(X)
+
+        return res
 
     def dump(self, dirpath: str) -> None:
         """

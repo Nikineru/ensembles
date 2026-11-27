@@ -1,3 +1,4 @@
+# pylint: disable=duplicate-code
 import json
 from pathlib import Path
 from typing import Any
@@ -7,7 +8,7 @@ import numpy as np
 import numpy.typing as npt
 from sklearn.tree import DecisionTreeRegressor
 
-from .utils import ConvergenceHistory
+from .utils import ConvergenceHistory, rmsle, whether_to_stop
 
 
 class RandomForestMSE:
@@ -17,7 +18,8 @@ class RandomForestMSE:
         """
         Handmade random forest regressor.
 
-        Classic ML algorithm that trains a set of independent tall decision trees and averages its predictions. Employs scikit-learn `DecisionTreeRegressor` under the hood.
+        Classic ML algorithm that trains a set of independent tall decision trees and averages its predictions.
+        Employs scikit-learn `DecisionTreeRegressor` under the hood.
 
         Args:
             n_estimators (int): Number of trees in the forest.
@@ -30,7 +32,7 @@ class RandomForestMSE:
             DecisionTreeRegressor(**tree_params) for _ in range(n_estimators)
         ]
 
-    def fit(
+    def fit(  # pylint: disable=too-many-arguments,too-many-positional-arguments,too-many-locals
         self,
         X: npt.NDArray[np.float64],
         y: npt.NDArray[np.float64],
@@ -45,16 +47,53 @@ class RandomForestMSE:
         Args:
             X (npt.NDArray[np.float64]): Objects features matrix, array of shape (n_objects, n_features).
             y (npt.NDArray[np.float64]): Regression labels, array of shape (n_objects,).
-            X_val (npt.NDArray[np.float64] | None, optional): Validation set of objects, array of shape (n_val_objects, n_features). Defaults to None.
-            y_val (npt.NDArray[np.float64] | None, optional): Validation set of labels, array of shape (n_val_objects,). Defaults to None.
-            trace (bool | None, optional): Whether to calculate rmsle while training. True by default if validation data is provided. Defaults to None.
-            patience (int | None, optional): Number of training steps without decreasing the train loss (or validation if provided), after which to stop training. Defaults to None.
+            X_val (npt.NDArray[np.float64] | None, optional): Validation set of objects,
+                array of shape (n_val_objects, n_features). Defaults to None.
+            y_val (npt.NDArray[np.float64] | None, optional): Validation set of labels,
+                array of shape (n_val_objects,). Defaults to None.
+            trace (bool | None, optional): Whether to calculate rmsle while training.
+                True by default if validation data is provided. Defaults to None.
+            patience (int | None, optional): Number of training steps without decreasing the train loss
+                (or validation if provided), after which to stop training. Defaults to None.
 
         Returns:
-            ConvergenceHistory | None: Instance of `ConvergenceHistory` if `trace=True` or if validation data is provided.
+            ConvergenceHistory | None: Instance of `ConvergenceHistory` if `trace=True`
+                or if validation data is provided.
         """
-        
-        ...
+
+        rng = np.random.default_rng(67)
+        train_count = X.shape[0]
+
+        train_pred_sum = 0
+        test_pred_sum = 0
+
+        has_val = X_val is not None
+        trace = trace or has_val
+        hist = ConvergenceHistory(train=[], val=[] if has_val else None)
+
+        for i in range(self.n_estimators):
+            boot_idxs = rng.integers(0, train_count, train_count)
+            X_boot = X[boot_idxs]
+            y_boot = y[boot_idxs]
+
+            self.forest[i].fit(X_boot, y_boot)
+
+            if trace or patience:
+                train_pred_sum += self.forest[i].predict(X)
+                hist["train"].append(rmsle(y, train_pred_sum / (i + 1)))
+
+                if has_val:
+                    test_pred_sum += self.forest[i].predict(X_val)
+                    hist["val"].append(rmsle(y_val, test_pred_sum / (i + 1)))
+
+            if patience and whether_to_stop(hist, patience):
+                self.n_estimators = i + 1
+                self.forest = self.forest[: i + 1]
+                break
+
+        if trace:
+            return hist
+        return None
 
     def predict(self, X: npt.NDArray[np.float64]) -> npt.NDArray[np.float64]:
         """
@@ -68,8 +107,13 @@ class RandomForestMSE:
         Returns:
             npt.NDArray[np.float64]: Predicted values, array of shape (n_objects,).
         """
-        
-        ...
+
+        res = np.zeros(X.shape[0])
+
+        for tree in self.forest:
+            res += tree.predict(X)
+
+        return res / len(self.forest)
 
     def dump(self, dirpath: str) -> None:
         """
