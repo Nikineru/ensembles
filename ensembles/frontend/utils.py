@@ -5,6 +5,7 @@ from ensembles.backend.schemas import ConvergenceHistoryResponse
 
 
 def plot_learning_curves(convergence_history: ConvergenceHistoryResponse):
+    """Plot train and validation RMSLE over iterations as a Plotly line chart."""
     df = pd.DataFrame(convergence_history.model_dump())
     df_melted = df.reset_index().melt(
         id_vars=["index"],
