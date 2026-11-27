@@ -2,6 +2,7 @@
 import json
 from pathlib import Path
 from typing import Any
+from time import perf_counter
 
 import joblib
 import numpy as np
@@ -69,14 +70,16 @@ class RandomForestMSE:
 
         has_val = X_val is not None
         trace = trace or has_val
-        hist = ConvergenceHistory(train=[], val=[] if has_val else None)
+        hist = ConvergenceHistory(train=[], val=[] if has_val else None, time_grid=[])
 
         for i in range(self.n_estimators):
+            base_model_t0 = perf_counter()
             boot_idxs = rng.integers(0, train_count, train_count)
             X_boot = X[boot_idxs]
             y_boot = y[boot_idxs]
 
             self.forest[i].fit(X_boot, y_boot)
+            hist["time_grid"].append(perf_counter() - base_model_t0)
 
             if trace or patience:
                 train_pred_sum += self.forest[i].predict(X)

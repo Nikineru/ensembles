@@ -2,6 +2,7 @@
 import json
 from pathlib import Path
 from typing import Any
+from time import perf_counter
 
 import joblib
 import numpy as np
@@ -73,14 +74,16 @@ class GradientBoostingMSE:
 
         has_val = X_val is not None
         trace = trace or has_val
-        hist = ConvergenceHistory(train=[], val=[] if has_val else None)
+        hist = ConvergenceHistory(train=[], val=[] if has_val else None, time_grid=[])
 
         train_pred = self.const_prediction
         val_pred = train_pred
 
         for i in range(self.n_estimators):
+            base_model_t0 = perf_counter()
             self.forest[i].fit(X, y - train_pred)
             train_pred += self.learning_rate * self.forest[i].predict(X)
+            hist["time_grid"].append(perf_counter() - base_model_t0)
 
             if trace or patience:
                 hist["train"].append(rmsle(y, train_pred))
